@@ -1,0 +1,23 @@
+# Secrets
+.env
+*.key
+
+# Data and indexes (licensed datasets must never be committed)
+data/*
+!data/.gitkeep
+index/
+*.db
+*.sqlite
+*.xml
+*.csv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Notebooks
+.ipynb_checkpoints/
