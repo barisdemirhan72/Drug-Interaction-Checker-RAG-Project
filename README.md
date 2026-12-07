@@ -13,7 +13,7 @@ side effects), and produces a cited, structured risk summary.
 Rebuild in progress.
 
 - [x] Step 1: repository scaffold, secrets hygiene, CI
-- [ ] Step 2: data ingestion (DrugBank -> SQLite, text chunks -> ChromaDB)
+- [x] Step 2: data ingestion (DDInter + openFDA labels -> SQLite, text chunks -> ChromaDB; DrugBank optional)
 - [ ] Step 3: drug-name normalization and pairwise interaction engine
 - [ ] Step 4: LLM layer with structured output and citations
 - [ ] Step 5: API streaming, web UI, Docker image
@@ -37,7 +37,7 @@ make run
 ## Data (bring your own)
 
 Datasets are not included, and licensed data must never be committed to git.
-Place your own copies in `./data` (see `.env.example`). Details arrive with Step 2.
+See [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) for what to download and how to build the index.
 
 ## License
 
