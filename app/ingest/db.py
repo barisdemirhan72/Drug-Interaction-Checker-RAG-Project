@@ -3,7 +3,7 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
-from app.ingest.names import canonical, normalize
+from app.ingest.names import canonical, display_for, normalize
 
 SEVERITY_RANK = {None: -1, "unknown": 0, "minor": 1, "moderate": 2, "major": 3}
 
@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS sections (
     text_hash TEXT NOT NULL,
     UNIQUE (drug_id, section, text_hash)
 );
+CREATE TABLE IF NOT EXISTS drug_classes (
+    drug_id    INTEGER NOT NULL REFERENCES drugs(id),
+    class_name TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    UNIQUE (drug_id, class_name)
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -57,15 +63,21 @@ def normalize_severity(value) -> str | None:
 
 
 class Store:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, readonly: bool = False):
         path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
-        self.conn = sqlite3.connect(path)
+        if readonly:
+            # immutable: no locks, no WAL side-files; safe because the web app never writes
+            uri = path.resolve().as_uri() + "?mode=ro&immutable=1"
+            self.conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.create_function("sev_rank", 1, _sev_rank, deterministic=True)
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(SCHEMA)
+        if not readonly:
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.executescript(SCHEMA)
         self._drug_cache: dict[str, int] = {}
 
     # -- lifecycle ---------------------------------------------------------
@@ -95,6 +107,9 @@ class Store:
             did = row["id"]
         else:
             display = " ".join(str(name).split())
+            if display.isupper():
+                display = display.title()
+            display = display_for(key, display)
             did = self.conn.execute(
                 "INSERT INTO drugs (canonical, display_name) VALUES (?, ?)", (key, display)
             ).lastrowid
@@ -107,6 +122,14 @@ class Store:
             self.conn.execute(
                 "INSERT OR IGNORE INTO synonyms (drug_id, synonym, kind) VALUES (?, ?, ?)",
                 (drug_id, syn, kind),
+            )
+
+    def add_class(self, drug_id: int, class_name: str, source: str):
+        c = normalize(class_name.replace("[EPC]", "").replace("[epc]", ""))
+        if c:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO drug_classes (drug_id, class_name, source) VALUES (?, ?, ?)",
+                (drug_id, c, source),
             )
 
     def find_drug(self, name: str):
@@ -173,6 +196,7 @@ class Store:
         """Make re-running an adapter idempotent."""
         self.conn.execute("DELETE FROM interactions WHERE source=?", (source,))
         self.conn.execute("DELETE FROM sections WHERE source=?", (source,))
+        self.conn.execute("DELETE FROM drug_classes WHERE source=?", (source,))
         self.commit()
 
     def set_meta(self, key: str, value: str):
@@ -183,6 +207,7 @@ class Store:
         return {
             "drugs": q("SELECT COUNT(*) FROM drugs").fetchone()[0],
             "synonyms": q("SELECT COUNT(*) FROM synonyms").fetchone()[0],
+            "drug_classes": q("SELECT COUNT(*) FROM drug_classes").fetchone()[0],
             "interactions_by_source": {
                 r[0]: r[1] for r in q("SELECT source, COUNT(*) FROM interactions GROUP BY source")
             },

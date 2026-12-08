@@ -29,7 +29,14 @@ def main(argv=None) -> int:
     i.add_argument("--model", default=s.embedding_model)
     i.add_argument("--chroma-dir", default=str(Path(s.index_dir) / "chroma"))
     i.add_argument("--batch", type=int, default=128)
+    i.add_argument("--device", default=None, help="cpu, cuda, cuda:0 ... (default: auto-detect)")
+    i.add_argument("--limit", type=int, default=None, help="embed only N chunks (quick test)")
     sub.add_parser("stats", help="show what is in the database")
+    f = sub.add_parser("find", help="search drug names/brands by substring (diagnostics)")
+    f.add_argument("text")
+    u = sub.add_parser("peek-unnamed", help="show what unnamed openFDA labels contain (diagnostics)")
+    u.add_argument("paths", nargs="+")
+    sub.add_parser("audit", help="drugs with label text but no interactions (name-mismatch hints)")
     l = sub.add_parser("lookup", help="check pairs among the given drugs (exact names)")
     l.add_argument("drugs", nargs="+")
 
@@ -52,11 +59,39 @@ def main(argv=None) -> int:
             print(ingest_drugbank(store, Path(args.path), limit=args.limit))
         elif args.cmd == "index":
             from app.ingest.vector_index import build_index, default_embedder
-            n = build_index(store, args.chroma_dir, default_embedder(args.model),
-                            batch_size=args.batch)
+            n = build_index(store, args.chroma_dir, default_embedder(args.model, args.device),
+                            batch_size=args.batch, limit=args.limit)
             print(f"Indexed {n} chunks into {args.chroma_dir}")
         elif args.cmd == "stats":
             print(json.dumps(store.stats(), indent=2))
+        elif args.cmd == "peek-unnamed":
+            from app.ingest.openfda import peek_unnamed
+            print(json.dumps(peek_unnamed([Path(x) for x in args.paths]), indent=2))
+        elif args.cmd == "find":
+            from app.ingest.names import normalize
+            key = normalize(args.text)
+            rows = store.conn.execute(
+                """SELECT d.id, d.display_name,
+                     (SELECT COUNT(*) FROM interactions i WHERE i.drug_a=d.id OR i.drug_b=d.id) AS ix,
+                     (SELECT COUNT(*) FROM sections s WHERE s.drug_id=d.id) AS secs
+                   FROM drugs d
+                   WHERE d.canonical LIKE ?1 OR d.id IN
+                     (SELECT drug_id FROM synonyms WHERE synonym LIKE ?1)
+                   ORDER BY ix DESC LIMIT 25""", (f"%{key}%",)).fetchall()
+            for r in rows:
+                print(f"{r['display_name']:<45} interactions={r['ix']:<6} label_sections={r['secs']}")
+            if not rows:
+                print("No drug or synonym contains that text.")
+        elif args.cmd == "audit":
+            rows = store.conn.execute(
+                """SELECT d.display_name, COUNT(*) AS secs FROM drugs d
+                   JOIN sections s ON s.drug_id = d.id
+                   WHERE NOT EXISTS (SELECT 1 FROM interactions i
+                                     WHERE i.drug_a=d.id OR i.drug_b=d.id)
+                   GROUP BY d.id ORDER BY secs DESC LIMIT 40""").fetchall()
+            print("Drugs with label text but NO interaction rows (possible name mismatches):")
+            for r in rows:
+                print(f"  {r['display_name']:<45} label_sections={r['secs']}")
         elif args.cmd == "lookup":
             found = []
             for name in args.drugs:

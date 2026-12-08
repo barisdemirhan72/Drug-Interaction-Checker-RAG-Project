@@ -16,6 +16,9 @@ SECTION_LABELS = {
     "indication": "Indication",
     "pharmacodynamics": "Pharmacodynamics",
     "toxicity": "Toxicity",
+    "ask_doctor": "Ask a doctor before use",
+    "ask_doctor_or_pharmacist": "Ask a doctor or pharmacist before use",
+    "do_not_use": "Do not use",
 }
 
 _SENT = re.compile(r"(?<=[.!?])\s+")

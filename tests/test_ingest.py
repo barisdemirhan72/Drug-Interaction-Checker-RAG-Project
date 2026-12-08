@@ -22,7 +22,8 @@ def test_canonical_names():
     assert canonical("Metformin Hydrochloride") == "metformin"
     assert canonical("Ibuprofen (Oral)") == "ibuprofen"
     assert canonical("Potassium Chloride") == "potassium chloride"
-    assert canonical("  ASPIRIN ") == "aspirin"
+    assert canonical("  ASPIRIN ") == "acetylsalicylic acid"
+    assert canonical("Paracetamol") == "acetaminophen"
     assert canonical("") == ""
 
 
@@ -53,7 +54,9 @@ def test_ddinter_bad_columns(store, tmp_path):
 
 def _label(generic, brand, **sections):
     return {"openfda": {"generic_name": [generic], "substance_name": [generic.upper()],
-                        "brand_name": [brand]}, **{k: [v] for k, v in sections.items()}}
+                        "brand_name": [brand],
+                        "pharm_class_epc": ["Vitamin K Antagonist [EPC]"]},
+            **{k: [v] for k, v in sections.items()}}
 
 
 def test_openfda_zip_and_filters(store, tmp_path):
@@ -129,3 +132,48 @@ def test_cli_end_to_end(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Warfarin + Ibuprofen: major (ddinter)" in out
     assert "NOT FOUND" in out
+
+
+def test_aliases_unify_sources_and_titlecase_display(store, tmp_path):
+    (tmp_path / "p.csv").write_text("Drug_A,Drug_B,Level\nAcetylsalicylic acid,Warfarin,Major\n")
+    ingest_ddinter(store, [tmp_path / "p.csv"])
+    z = tmp_path / "labels.json"
+    z.write_text(json.dumps({"results": [
+        {"openfda": {"substance_name": ["ASPIRIN"], "brand_name": ["Bayer"]},
+         "ask_doctor_or_pharmacist": ["Ask a doctor if taking a blood thinner."]}]}))
+    ingest_openfda(store, [z])
+    aspirin = store.find_drug("aspirin")
+    assert aspirin["id"] == store.find_drug("acetylsalicylic acid")["id"]
+    assert aspirin["display_name"] == "Aspirin (acetylsalicylic acid)"
+    assert store.stats()["sections"]["openfda/ask_doctor_or_pharmacist"] == 1
+    assert store.drug_id("IBUPROFEN") and store.find_drug("ibuprofen")["display_name"] == "Ibuprofen"
+
+
+def test_openfda_stores_pharm_classes(store, tmp_path):
+    z = tmp_path / "labels.json"
+    z.write_text(json.dumps({"results": [_label("Warfarin Sodium", "Coumadin")]}))
+    ingest_openfda(store, [z])
+    rows = store.conn.execute("SELECT class_name FROM drug_classes").fetchall()
+    assert [r[0] for r in rows] == ["vitamin k antagonist"]
+
+
+def test_openfda_skips_combination_names(store, tmp_path):
+    z = tmp_path / "labels.json"
+    z.write_text(json.dumps({"results": [
+        {"openfda": {"generic_name": ["Acetaminophen, Aspirin (NSAID), and Caffeine"]},
+         "drug_interactions": ["combo"]},
+        _label("Warfarin Sodium", "Coumadin", drug_interactions="x")]}))
+    out = ingest_openfda(store, [z])
+    assert out["skipped_combination"] == 1
+    assert store.find_drug("acetaminophen, aspirin and caffeine") is None
+
+
+def test_peek_unnamed(tmp_path):
+    from app.ingest.openfda import peek_unnamed
+
+    z = tmp_path / "labels.json"
+    z.write_text(json.dumps({"results": [
+        {"openfda": {}, "title": "Some product", "active_ingredient": ["Aspirin 325 mg"]},
+        _label("Warfarin Sodium", "Coumadin")]}))
+    out = peek_unnamed([z])
+    assert len(out) == 1 and out[0]["active_ingredient"].startswith("Aspirin")

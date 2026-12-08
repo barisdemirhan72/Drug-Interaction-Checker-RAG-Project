@@ -29,13 +29,23 @@ python -m app.ingest lookup warfarin ibuprofen            # sanity check
 python -m app.ingest index                                # embeds text into ChromaDB
 ```
 
+Useful diagnostics:
+
+```bash
+python -m app.ingest find aspirin      # which drugs/brands contain this text, and how much data each has
+python -m app.ingest audit             # drugs with label text but no interactions (likely name mismatches)
+```
+
 Optional, only with your own DrugBank licence: `python -m app.ingest drugbank data/drugbank.xml`
 
 Outputs go to `./index` (git-ignored): `pharmacheck.db` (SQLite) and `chroma/`.
 
 ## Notes
 
-- Re-running an adapter replaces its previous rows, so builds are repeatable.
+- Re-running an adapter replaces its previous rows, so builds are repeatable. If you upgrade from an
+  older build, delete the `index/` folder first and rebuild from scratch.
+- Different sources name the same drug differently (aspirin / acetylsalicylic acid). `app/ingest/names.py`
+  has a small `ALIASES` table that unifies them; add entries there when `audit` shows a mismatch.
 - openFDA combination-product labels are skipped on purpose (text can't be attributed to one ingredient).
 - Patient-review and "Medicine Details" datasets from the old version are not part of the core;
   they may return later as a clearly separated "patient-reported" feature.
