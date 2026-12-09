@@ -58,6 +58,7 @@ class Citation(BaseModel):
     drug: str
     section: str
     quote: str
+    supports: str = "explanation"   # explanation | mechanism | management
 
 
 class PairExplanation(BaseModel):

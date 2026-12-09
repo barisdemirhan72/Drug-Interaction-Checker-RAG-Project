@@ -66,7 +66,7 @@ def test_verified_explanation_with_citation():
     e = explain_pair(FakeLLM([good()]), "Warfarin", "Ibuprofen", "major", [chunk()])
     assert e.status == "verified" and e.explanation
     assert e.citations[0].passage_id == "P1" and e.citations[0].drug == "ibuprofen"
-    assert e.management_notes == "Monitor closely."
+    assert e.management_notes is None  # a claim without its own supporting quote is removed
 
 
 def test_hallucinated_quote_is_withheld():
@@ -123,7 +123,7 @@ def test_llm_error_and_no_client():
 
 
 def test_quote_verification_rules():
-    text = "Patients on “coumarin-type” anticoagulants should be monitored – bleeding has been reported."
+    text = "Patients on \u201ccoumarin-type\u201d anticoagulants should be monitored \u2013 bleeding has been reported."
     assert quote_is_verbatim('patients on "coumarin-type" anticoagulants should be monitored', text)
     assert quote_is_verbatim("patients on coumarin-type anticoagulants ... bleeding has been reported", text)
     assert not quote_is_verbatim("too short", text)
@@ -171,15 +171,50 @@ def test_chat_client_http_error_becomes_llm_error():
 
 
 # ---- settings -------------------------------------------------------------------------
-def test_llm_endpoint_defaults():
-    s = Settings(llm_provider="groq", groq_api_key="gsk")
-    assert s.llm_endpoint == ("https://api.groq.com/openai/v1", "gsk", "llama-3.3-70b-versatile")
-    assert s.llm_configured and not Settings(llm_provider="groq").llm_configured
-    assert not Settings(llm_provider="openai", llm_api_key="k").llm_configured   # model required
-    assert Settings(llm_provider="openai", llm_api_key="k", llm_model="m").llm_configured
-    assert Settings(llm_provider="ollama", llm_model="llama3").llm_configured    # no key needed
-    assert Settings(llm_provider="custom", llm_base_url="http://x/v1", llm_api_key="k",
-                    llm_model="m").llm_configured
+def make_settings(**kwargs) -> Settings:
+    """Settings built only from the given values: ignores any real .env file."""
+    return Settings(_env_file=None, **kwargs)
+
+
+def test_default_groq_model_is_gpt_oss():
+    assert make_settings().groq_model == "openai/gpt-oss-120b"
+
+
+def test_groq_endpoint_uses_legacy_key_and_groq_model():
+    s = make_settings(llm_provider="groq", groq_api_key="gsk", groq_model="some/model")
+    assert s.llm_endpoint == ("https://api.groq.com/openai/v1", "gsk", "some/model")
+
+
+def test_ollama_endpoint_is_local():
+    base, key, model = make_settings(llm_provider="ollama", llm_model="llama3").llm_endpoint
+    assert base == "http://localhost:11434/v1" and key == "" and model == "llama3"
+
+
+def test_generic_llm_settings_override_groq_ones():
+    s = make_settings(llm_provider="groq", groq_api_key="old", groq_model="old-model",
+                      llm_api_key="new", llm_model="new-model", llm_base_url="http://proxy/v1")
+    assert s.llm_endpoint == ("http://proxy/v1", "new", "new-model")
+
+
+@pytest.mark.parametrize("kwargs, expected", [
+    ({"llm_provider": "groq"}, False),                                          # no key
+    ({"llm_provider": "groq", "groq_api_key": "k"}, True),
+    ({"llm_provider": "groq", "llm_api_key": "k"}, True),
+    ({"llm_provider": "openai", "llm_api_key": "k"}, False),                    # model required
+    ({"llm_provider": "openai", "llm_model": "m"}, False),                      # key required
+    ({"llm_provider": "openai", "llm_api_key": "k", "llm_model": "m"}, True),
+    ({"llm_provider": "ollama", "llm_model": "llama3"}, True),                  # local: no key needed
+    ({"llm_provider": "ollama"}, False),                                        # model required
+    ({"llm_provider": "custom", "llm_base_url": "http://x/v1", "llm_model": "m"}, False),
+    ({"llm_provider": "custom", "llm_base_url": "http://x/v1", "llm_api_key": "k",
+      "llm_model": "m"}, True),
+    ({"llm_provider": "custom", "llm_base_url": "http://localhost:8080/v1",
+      "llm_model": "m"}, True),                                                 # local: no key needed
+    ({"llm_provider": "custom", "llm_api_key": "k", "llm_model": "m"}, False),  # base URL required
+    ({"llm_provider": "nonsense", "llm_api_key": "k", "llm_model": "m"}, False),
+])
+def test_llm_configured_matrix(kwargs, expected):
+    assert make_settings(**kwargs).llm_configured is expected
 
 
 # ---- API ------------------------------------------------------------------------------
@@ -241,3 +276,66 @@ def test_stream_missing_index_is_503(tmp_path):
     c = TestClient(create_app(Settings(index_dir=str(tmp_path / "none")), llm_client=None))
     assert c.post("/api/analyze/stream", json={"drugs": ["a", "b"]}).status_code == 503
     assert c.post("/api/analyze", json={"drugs": ["a", "b"]}).status_code == 503
+
+
+def test_empty_embedding_device_in_env_means_auto(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_DEVICE", "")
+    assert Settings().embedding_device is None
+    monkeypatch.setenv("EMBEDDING_DEVICE", "cuda")
+    assert Settings().embedding_device == "cuda"
+
+
+def test_http_error_includes_provider_message():
+    body = {"error": {"message": "The model `x` has been decommissioned."}}
+    with pytest.raises(LLMError, match="decommissioned"):
+        _client(lambda r: httpx.Response(400, json=body)).chat_json("s", "u")
+
+
+def test_reasoning_effort_sent_and_json_mode_400_retries_without_it():
+    calls = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        calls.append(body)
+        if "response_format" in body:
+            return httpx.Response(400, json={"error": {"message": "Failed to generate JSON."}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    c = ChatClient("https://llm.test/v1", "k", "openai/gpt-oss-120b",
+                   transport=httpx.MockTransport(handler), reasoning_effort="low")
+    assert c.chat_json("s", "u") == "{}"
+    assert calls[0]["reasoning_effort"] == "low" and calls[0]["max_tokens"] >= 2000
+    assert "response_format" not in calls[1] and calls[1]["reasoning_effort"] == "low"
+
+
+def test_make_client_defaults_low_effort_for_gpt_oss():
+    from app.llm.client import make_client
+
+    s = Settings(llm_provider="groq", groq_api_key="k", groq_model="openai/gpt-oss-120b")
+    assert make_client(s).reasoning_effort == "low"
+    s2 = Settings(llm_provider="groq", groq_api_key="k", groq_model="llama-3.3-70b-versatile")
+    assert make_client(s2).reasoning_effort == ""
+
+
+def test_mechanism_without_supporting_quote_is_removed():
+    # the model speculates about a mechanism (as it did on real data): plain string, or bad quote
+    for bad in ("likely by affecting hepatic metabolism",
+                {"text": "likely hepatic metabolism", "quote": "this sentence is not in any passage here"}):
+        e = explain_pair(FakeLLM([good(mechanism=bad)]), "A", "B", "moderate", [chunk()])
+        assert e.status == "verified" and e.mechanism is None
+        assert any("mechanism" in n for n in e.notes)
+
+
+def test_supported_mechanism_is_kept_with_citation():
+    mech = {"text": "Bleeding risk rises when taken together.",
+            "quote": "bleeding risk is increased when taken together with ibuprofen"}
+    e = explain_pair(FakeLLM([good(mechanism=mech)]), "A", "B", "major", [chunk()])
+    assert e.mechanism == "Bleeding risk rises when taken together."
+    assert "mechanism" in {c.supports for c in e.citations}
+
+
+def test_odd_typography_is_cleaned():
+    reply = json.loads(good())
+    reply["explanation"] = "This is a high\u2011risk combination.\u202fTake care."
+    e = explain_pair(FakeLLM([json.dumps(reply)]), "A", "B", "major", [chunk()])
+    assert e.explanation == "This is a high-risk combination. Take care."

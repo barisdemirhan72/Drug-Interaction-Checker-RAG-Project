@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,12 +18,18 @@ class Settings(BaseSettings):
     llm_reasoning_effort: str = ""   # low | medium | high; auto "low" for gpt-oss models
     llm_max_pairs: int = 10          # explain at most this many pairs per request (worst first)
     groq_api_key: str = ""           # legacy name, still honoured
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
 
     data_dir: str = "./data"
     index_dir: str = "./index"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_device: str | None = None  # None = auto-detect (cuda if available)
+
+    @field_validator("embedding_device", mode="before")
+    @classmethod
+    def _empty_device_means_auto(cls, v):
+        # `EMBEDDING_DEVICE=` in .env arrives as "" -> treat as "not set" (auto-detect)
+        return (v.strip() or None) if isinstance(v, str) else v
 
     @property
     def llm_endpoint(self) -> tuple[str, str, str]:

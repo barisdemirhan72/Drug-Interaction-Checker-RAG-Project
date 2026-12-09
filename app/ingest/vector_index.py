@@ -24,7 +24,7 @@ def default_embedder(model_name: str, device: str | None = None) -> Callable[[li
 
     from sentence_transformers import SentenceTransformer
 
-    model = SentenceTransformer(model_name, device=device)
+    model = SentenceTransformer(model_name, device=device or None)
     print(f"Embedding device: {model.device}", flush=True)
     return lambda texts: model.encode(texts, batch_size=64, normalize_embeddings=True,
                                       show_progress_bar=False).tolist()

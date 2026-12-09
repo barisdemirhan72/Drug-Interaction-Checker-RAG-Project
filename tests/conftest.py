@@ -6,6 +6,16 @@ from app.config import Settings
 from app.ingest.db import Store
 
 
+@pytest.fixture(autouse=True)
+def _isolated_settings(monkeypatch):
+    """Tests must not depend on the developer's real .env file or shell environment."""
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    for name in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "LLM_TIMEOUT",
+                 "LLM_MAX_PAIRS", "LLM_REASONING_EFFORT", "GROQ_API_KEY", "GROQ_MODEL",
+                 "EMBEDDING_DEVICE", "EMBEDDING_MODEL", "INDEX_DIR", "DATA_DIR"):
+        monkeypatch.delenv(name, raising=False)
+
+
 def fake_embed(texts):
     """Deterministic bag-of-words hashing embedder (no model download needed)."""
     out = []
