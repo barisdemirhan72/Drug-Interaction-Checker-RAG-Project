@@ -1,0 +1,32 @@
+# Runs automatically before every commit (and tests before every push).
+# One-time setup:  pip install pre-commit  &&  pre-commit install --hook-type pre-commit --hook-type pre-push
+default_stages: [pre-commit]   # tests are the only thing that runs on push (see the pytest hook)
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files      # stops datasets / indexes from being committed by accident
+        args: ["--maxkb=1000"]
+      - id: detect-private-key
+      - id: check-yaml
+      - id: check-merge-conflict
+
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (lint + auto-fix)
+        entry: ruff check --fix
+        language: system
+        types: [python]
+      - id: no-api-keys
+        name: block API keys (gsk_...)
+        entry: 'gsk_[A-Za-z0-9]{20,}'
+        language: pygrep
+        types: [text]
+      - id: pytest
+        name: pytest (before push)
+        entry: python -m pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
