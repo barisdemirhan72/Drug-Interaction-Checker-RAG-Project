@@ -1,6 +1,7 @@
 """Minimal OpenAI-compatible chat client (Groq, OpenAI, Ollama, ...) built on httpx."""
 import httpx
 
+
 class LLMError(RuntimeError):
     pass
 
