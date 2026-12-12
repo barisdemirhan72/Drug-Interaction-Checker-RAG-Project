@@ -29,6 +29,19 @@ class IndexNotReady(RuntimeError):
 
 
 _UNSET = object()
+
+def highlight_terms(a: DrugRecord, b: DrugRecord, limit: int = 14) -> list[str]:
+    """Names (generic, brands, aliases) of both drugs plus drug-class words that are NOT shared.
+
+    A class both drugs belong to (e.g. NSAID for aspirin + ibuprofen) says nothing about the pair,
+    so it is not highlighted.
+    """
+    shared = set(a.class_terms) & set(b.class_terms)
+    terms = [*a.name_terms, *b.name_terms,
+             *(t for t in (*a.class_terms, *b.class_terms) if t not in shared)]
+    unique = list(dict.fromkeys(t for t in terms if len(t) >= 4))
+    return sorted(unique, key=len, reverse=True)[:limit]
+
 _SEV_LABELS = (("major", "major"), ("moderate", "moderate"), ("minor", "minor"),
                ("unknown", "severity not rated"), ("not_recorded", "no record"))
 
@@ -174,7 +187,8 @@ class Services:
                        retriever.pair_context(f.a, f.b, k=req.context_per_pair)]
             pairs_out.append(PairOut(
                 drug_a=f.a.display, drug_b=f.b.display, status=f.status, severity=f.severity,
-                records=[RecordOut(**r) for r in f.records], context=ctx))
+                records=[RecordOut(**r) for r in f.records], context=ctx,
+                highlight=highlight_terms(f.a, f.b)))
 
         drug_ctx: dict[str, list[ChunkOut]] = {}
         if retriever and len(drugs) >= 2:

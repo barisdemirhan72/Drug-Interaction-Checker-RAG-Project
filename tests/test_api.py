@@ -7,6 +7,14 @@ from tests.conftest import fake_embed
 def client(settings):
     return TestClient(create_app(settings, embed_fn=fake_embed))
 
+def test_pairs_carry_highlight_terms(with_chroma):
+    j = client(with_chroma).post("/api/check", json={"drugs": ["warfarin", "Advil", "aspirin"]}).json()
+    by = {frozenset((p["drug_a"], p["drug_b"])): p["highlight"] for p in j["pairs"]}
+    wi = next(v for k, v in by.items() if any("Warfarin" in n for n in k) and "Ibuprofen" in k)
+    assert {"warfarin", "ibuprofen", "advil", "nsaid"} <= set(wi)          # names, brands, class of the other drug
+    assert wi == sorted(wi, key=len, reverse=True)                          # longest first, so phrases win
+    ia = next(v for k, v in by.items() if "Ibuprofen" in k and any("Aspirin" in n for n in k))
+    assert "nsaid" not in ia                                                # a class both drugs share is not a clue
 
 def test_health_reports_readiness(settings):
     j = client(settings).get("/api/health").json()

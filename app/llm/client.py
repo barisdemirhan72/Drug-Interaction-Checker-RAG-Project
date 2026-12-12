@@ -5,6 +5,7 @@ import httpx
 class LLMError(RuntimeError):
     pass
 
+
 def _error_detail(resp: httpx.Response) -> str:
     """The provider's own error message (e.g. 'model has been decommissioned'), if any."""
     try:

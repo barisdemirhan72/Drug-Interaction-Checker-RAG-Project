@@ -1,13 +1,34 @@
+# docker compose up --build            -> web app on http://localhost:8000
+# docker compose --profile tools run --rm ingest <command>   -> data tools (see docs/DOCKER.md)
+x-common: &common
+  build:
+    context: .
+    args:
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+  image: drug-interaction-checker
+  env_file:
+    - path: .env          # optional: API keys and LLM settings live here (never committed)
+      required: false
+  environment:
+    DATA_DIR: /srv/data
+    INDEX_DIR: /srv/index
+    EMBEDDING_DEVICE: cpu
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # lets the container reach a local Ollama on the host
+
 services:
   web:
-    build: .
+    <<: *common
     ports:
-      - "8000:8000"
-    env_file:
-      - .env
-    environment:
-      DATA_DIR: /srv/data
-      INDEX_DIR: /srv/index
+      - "127.0.0.1:8000:8000"   # localhost only: the app has no login. Do not expose it publicly as-is.
     volumes:
-      - ./data:/srv/data
+      - ./index:/srv/index      # database + vector index built by the ingest tool (read/write: Chroma needs it)
+    restart: unless-stopped
+
+  ingest:
+    <<: *common
+    profiles: ["tools"]
+    entrypoint: ["python", "-m", "app.ingest"]
+    volumes:
+      - ./data:/srv/data:ro     # downloaded DDInter / openFDA files
       - ./index:/srv/index

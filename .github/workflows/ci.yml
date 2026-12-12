@@ -11,6 +11,11 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t drug-interaction-checker .
   secret-scan:
     runs-on: ubuntu-latest
     steps:

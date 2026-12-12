@@ -78,6 +78,7 @@ class PairOut(BaseModel):
     severity: str | None
     records: list[RecordOut]
     context: list[ChunkOut] = []
+    highlight: list[str] = []          # words to highlight in this pair's label passages
     explanation: PairExplanation | None = None
 
 

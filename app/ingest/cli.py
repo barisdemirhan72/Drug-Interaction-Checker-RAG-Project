@@ -37,8 +37,8 @@ def main(argv=None) -> int:
     u = sub.add_parser("peek-unnamed", help="show what unnamed openFDA labels contain (diagnostics)")
     u.add_argument("paths", nargs="+")
     sub.add_parser("audit", help="drugs with label text but no interactions (name-mismatch hints)")
-    l = sub.add_parser("lookup", help="check pairs among the given drugs (exact names)")
-    l.add_argument("drugs", nargs="+")
+    lk = sub.add_parser("lookup", help="check pairs among the given drugs (exact names)")
+    lk.add_argument("drugs", nargs="+")
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
