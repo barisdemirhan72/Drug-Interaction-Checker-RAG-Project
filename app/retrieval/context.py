@@ -1,6 +1,7 @@
 """Retrieve supporting label text from ChromaDB: lexical match on the other drug + semantic ranking."""
 import logging
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,6 +80,7 @@ class ContextRetriever:
         import chromadb
 
         self.embed = embed_fn
+        self._lock = threading.Lock()  # one vector search at a time: concurrent ones can stall ChromaDB
         self.col = chromadb.PersistentClient(path=str(chroma_dir)).get_collection(COLLECTION)
 
     def _query(self, emb, drug: DrugRecord, sections: list[str], n: int,
@@ -86,8 +88,9 @@ class ContextRetriever:
         where = {"$and": [{"drug": {"$eq": drug.canonical}}, {"section": {"$in": sections}}]}
         kwargs = {"where_document": _doc_filter(contains)} if contains else {}
         try:
-            res = self.col.query(query_embeddings=[emb], n_results=n, where=where,
-                                 include=["documents", "metadatas", "distances"], **kwargs)
+            with self._lock:
+                res = self.col.query(query_embeddings=[emb], n_results=n, where=where,
+                                     include=["documents", "metadatas", "distances"], **kwargs)
         except Exception as e:  # noqa: BLE001 - chroma raises varied errors on empty filters
             log.warning("context query failed for %s: %s", drug.canonical, e)
             return []

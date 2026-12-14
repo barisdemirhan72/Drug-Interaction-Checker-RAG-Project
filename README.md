@@ -153,6 +153,8 @@ Open **http://localhost:8000**. To use another port, set `WEB_PORT` (for example
 
 > The `index` step runs on the CPU inside Docker and can take a long time. With an NVIDIA GPU it is much faster to build the index once on your own machine (Option B) and let Docker use the resulting `./index` folder.
 
+> The first search after the container starts can take a minute while the search index loads into memory. Later searches are faster. Docker uses the CPU only.
+
 Useful commands: `docker compose logs -f web`, `docker compose down`. Full guide: [docs/DOCKER.md](docs/DOCKER.md).
 
 ### Option B: Run with Python

@@ -1,0 +1,46 @@
+{
+  "resolution": [
+    {"input": "advil", "expect": "ibuprofen"},
+    {"input": "tylenol", "expect": "acetaminophen"},
+    {"input": "coumadin", "expect": "warfarin"},
+    {"input": "warfarin", "expect": "warfarin"},
+    {"input": "Ibuprofen", "expect": "ibuprofen"},
+    {"input": "paracetamol", "expect": "acetaminophen", "hard": false},
+    {"input": "aspirin", "expect": "salicylic", "hard": false},
+    {"input": "lipitor", "expect": "atorvastatin", "hard": false},
+    {"input": "zocor", "expect": "simvastatin", "hard": false}
+  ],
+  "not_found": ["asdfghjk", "notamedicine123"],
+  "question_mode": [
+    {
+      "question": "Can I take Advil and Tylenol while I'm on warfarin?",
+      "expect_all": ["ibuprofen", "acetaminophen", "warfarin"]
+    },
+    {
+      "question": "Is it safe to combine ibuprofen with warfarin?",
+      "expect_all": ["ibuprofen", "warfarin"]
+    },
+    {
+      "question": "I take ibuprofin and warfarin every day",
+      "expect_all": ["ibuprofen", "warfarin"]
+    }
+  ],
+  "severity_gold": [
+    {"a": "warfarin", "b": "acetaminophen", "severity": "moderate", "basis": "observed in the app, matches DDInter"},
+    {"a": "warfarin", "b": "ibuprofen", "severity": "major", "basis": "observed in the app, matches DDInter"},
+    {"a": "warfarin", "b": "aspirin", "severity": "major", "basis": "VERIFY on ddinter2.scbdd.com"},
+    {"a": "simvastatin", "b": "clarithromycin", "severity": "major", "basis": "VERIFY on ddinter2.scbdd.com"},
+    {"a": "sildenafil", "b": "nitroglycerin", "severity": "major", "basis": "VERIFY on ddinter2.scbdd.com"},
+    {"a": "lisinopril", "b": "spironolactone", "severity": "moderate", "basis": "VERIFY on ddinter2.scbdd.com"},
+    {"a": "digoxin", "b": "amiodarone", "severity": "major", "basis": "VERIFY on ddinter2.scbdd.com"},
+    {"a": "fluoxetine", "b": "tramadol", "severity": "major", "basis": "VERIFY on ddinter2.scbdd.com"}
+  ],
+  "alias_equivalence": [
+    {"names": ["advil", "ibuprofen"], "with": "warfarin"},
+    {"names": ["tylenol", "acetaminophen"], "with": "warfarin"},
+    {"names": ["coumadin", "warfarin"], "with": "ibuprofen"}
+  ],
+  "pair_count": [
+    {"drugs": ["warfarin", "ibuprofen", "acetaminophen", "simvastatin"], "pairs": 6}
+  ]
+}

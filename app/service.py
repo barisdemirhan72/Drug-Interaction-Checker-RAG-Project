@@ -121,10 +121,23 @@ class Services:
                 self._llm = make_client(self.settings)
             return self._llm
 
-    def warmup(self):
-        if self.db_ready:
-            self.resolver()
-            self.retriever()
+        def warmup(self):
+            if not self.db_ready:
+                return
+        self.resolver()
+        if self.retriever() is None:
+            return
+
+        def _prime():
+            # The first vector searches load the index into memory and can take a minute.
+            # Do that here, in the background, so a user's first request does not wait for it.
+            for pair in (["warfarin", "ibuprofen"], ["simvastatin", "clarithromycin"]):
+                try:
+                    self.check(CheckRequest(drugs=pair))
+                except Exception:  # noqa: BLE001 - warm-up must never stop the app
+                    log.warning("Warm-up search failed", exc_info=True)
+
+        threading.Thread(target=_prime, daemon=True).start()
 
     # -- main use case ---------------------------------------------------------
     def check(self, req: CheckRequest) -> CheckResponse:
