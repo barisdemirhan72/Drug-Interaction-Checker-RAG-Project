@@ -45,7 +45,8 @@ class FakeLLM:
 
 
 def good(quote="bleeding risk is increased when taken together with ibuprofen", **kw):
-    return json.dumps({"addresses_pair": True, "explanation": "The label says bleeding risk goes up.",
+    explanation = "The label says bleeding risk is increased when taken together with ibuprofen."
+    return json.dumps({"addresses_pair": True, "explanation": explanation,
                        "mechanism": None, "management_notes": "Monitor closely.",
                        "quotes": [{"passage_id": "P1", "quote": quote}], **kw})
 
@@ -56,9 +57,10 @@ def quote_from_prompt(user: str) -> str:
 
 
 def smart_reply(user: str) -> str:
-    return json.dumps({"addresses_pair": True, "explanation": "The label describes added bleeding risk.",
+    quote = quote_from_prompt(user)
+    return json.dumps({"addresses_pair": True, "explanation": f"The label says {quote}.",
                        "mechanism": None, "management_notes": None,
-                       "quotes": [{"passage_id": "P1", "quote": quote_from_prompt(user)}]})
+                       "quotes": [{"passage_id": "P1", "quote": quote}]})
 
 
 # ---- grounding / verification -------------------------------------------------------
@@ -327,15 +329,112 @@ def test_mechanism_without_supporting_quote_is_removed():
 
 
 def test_supported_mechanism_is_kept_with_citation():
-    mech = {"text": "Bleeding risk rises when taken together.",
+    mech = {"text": "Bleeding risk is increased when taken together with ibuprofen.",
             "quote": "bleeding risk is increased when taken together with ibuprofen"}
     e = explain_pair(FakeLLM([good(mechanism=mech)]), "A", "B", "major", [chunk()])
-    assert e.mechanism == "Bleeding risk rises when taken together."
+    assert e.mechanism == "Bleeding risk is increased when taken together with ibuprofen."
     assert "mechanism" in {c.supports for c in e.citations}
 
 
 def test_odd_typography_is_cleaned():
+    from app.llm.explain import _clean
+
+    assert _clean("high\u2011risk\u202fcombination\u00a0here") == "high-risk combination here"
+
+
+def test_prompt_demands_close_paraphrase_and_keeps_hedging():
+    from app.llm.explain import SYSTEM_PROMPT
+
+    assert "Stay close to the quotes" in SYSTEM_PROMPT
+    assert "hedging" in SYSTEM_PROMPT and '"may be appropriate"' in SYSTEM_PROMPT
+    assert "Add no causes" in SYSTEM_PROMPT  # the string continuations must not have split words
+    assert "Never address the reader" in SYSTEM_PROMPT and "Do not mention the severity" in SYSTEM_PROMPT
+
+
+# ---- wording guard: the failures seen on real model output ----------------------------------
+ACETAMINOPHEN = [
+    Chunk("s88-0", "acetaminophen", "ask_doctor_or_pharmacist",
+          "Drug: acetaminophen | Section: x | Source: y\n"
+          "Ask a doctor or pharmacist before use if you are taking the blood thinning drug warfarin"),
+    Chunk("s5158-1", "acetaminophen", "drug_interactions",
+          "Drug: acetaminophen | Section: x | Source: y\n"
+          "7.2 Anticoagulants Chronic oral acetaminophen use at a dose of 4,000 mg/day has been shown "
+          "to cause an increase in international normalized ratio (INR) in some patients who have been "
+          "stabilized on sodium warfarin as an anticoagulant. As no studies have been performed "
+          "evaluating the short-term use of Acetaminophen Injection in patients on oral anticoagulants, "
+          "more frequent assessment of INR may be appropriate in such circumstances."),
+]
+INR_QUOTE = "more frequent assessment of INR may be appropriate in such circumstances"
+
+
+def acetaminophen_reply(explanation, **kw):
+    return json.dumps({"addresses_pair": True, "explanation": explanation, "mechanism": None,
+                       "management_notes": {"text": INR_QUOTE, "quote": INR_QUOTE},
+                       "quotes": [{"passage_id": "P2", "quote": "has been shown to cause an increase "
+                                   "in international normalized ratio (INR) in some patients"}], **kw})
+
+
+def test_real_world_embellished_summary_falls_back_to_label_quotes():
+    # exactly what the model wrote for acetaminophen + warfarin
+    text = ("Acetaminophen can raise the INR in people taking warfarin, making the blood thinner effect "
+            "stronger. This interaction is considered moderate. You should have your INR checked more "
+            "often while using acetaminophen with warfarin.")
+    e = explain_pair(FakeLLM([acetaminophen_reply(text)]), "Acetaminophen (paracetamol)", "Warfarin",
+                     "moderate", ACETAMINOPHEN)
+    assert e.status == "quotes_only" and e.explanation is None
+    assert "stronger" not in json.dumps(e.model_dump()) and "should have" not in json.dumps(e.model_dump())
+    assert e.management_notes == INR_QUOTE                       # the label's own hedged wording survives
+    assert any("only the label's own sentences" in n for n in e.notes)
+    assert {c.supports for c in e.citations} == {"explanation", "management"}
+
+
+def test_faithful_paraphrase_is_kept():
+    text = "Acetaminophen can increase the INR in some patients who take warfarin."
+    e = explain_pair(FakeLLM([acetaminophen_reply(text)]), "Acetaminophen (paracetamol)", "Warfarin",
+                     "moderate", ACETAMINOPHEN)
+    assert e.status == "verified" and e.explanation == text and not any("removed" in n for n in e.notes)
+
+
+def test_bad_sentences_are_removed_but_good_ones_stay():
+    text = ("Acetaminophen can increase the INR in some patients who take warfarin. "
+            "You should ask a doctor.")
+    e = explain_pair(FakeLLM([acetaminophen_reply(text)]), "Acetaminophen", "Warfarin", "moderate",
+                     ACETAMINOPHEN)
+    assert e.status == "verified"
+    assert e.explanation == "Acetaminophen can increase the INR in some patients who take warfarin."
+    assert any("1 sentence(s)" in n for n in e.notes)
+
+
+@pytest.mark.parametrize("sentence", [
+    "You can talk to your doctor about bleeding risk that is increased.",         # addresses the reader
+    "Patients taking ibuprofen and warfarin should be monitored closely for bleeding risk.",  # unattributed advice
+    "Bleeding risk is increased above 5,000 mg/day with ibuprofen.",              # number not in passages
+    "Bleeding risk is increased, meaning ibuprofen makes patients bleed worse.",  # inference
+    "Ibuprofen produces dramatic hemorrhagic complications universally.",         # new wording
+])
+def test_guard_rejects(sentence):
+    e = explain_pair(FakeLLM([good()]), "Warfarin", "Ibuprofen", "major", [chunk()])
+    assert e.status == "verified"                                  # sanity: the normal sentence passes
     reply = json.loads(good())
-    reply["explanation"] = "This is a high\u2011risk combination.\u202fTake care."
-    e = explain_pair(FakeLLM([json.dumps(reply)]), "A", "B", "major", [chunk()])
-    assert e.explanation == "This is a high-risk combination. Take care."
+    reply["explanation"] = sentence
+    e = explain_pair(FakeLLM([json.dumps(reply)]), "Warfarin", "Ibuprofen", "major", [chunk()])
+    assert e.status == "quotes_only" and e.explanation is None
+
+
+def test_advice_is_allowed_when_attributed_to_the_label():
+    p = chunk("Closely monitor patients when bleeding risk is increased with ibuprofen in many cases.")
+    reply = json.loads(good(quote="Closely monitor patients when bleeding risk is increased with ibuprofen"))
+    reply["explanation"] = "The label says patients should be monitored closely."
+    assert explain_pair(FakeLLM([json.dumps(reply)]), "Warfarin", "Ibuprofen", "major",
+                        [p]).status == "verified"
+    reply["explanation"] = "Patients should be monitored closely."
+    assert explain_pair(FakeLLM([json.dumps(reply)]), "Warfarin", "Ibuprofen", "major",
+                        [p]).status == "quotes_only"
+
+
+def test_mechanism_text_with_an_inference_is_removed():
+    mech = {"text": "Ibuprofen makes bleeding more likely, leading to bruising.",
+            "quote": "bleeding risk is increased when taken together with ibuprofen"}
+    e = explain_pair(FakeLLM([good(mechanism=mech)]), "Warfarin", "Ibuprofen", "major", [chunk()])
+    assert e.status == "verified" and e.mechanism is None
+    assert any("went beyond the label wording" in n for n in e.notes)

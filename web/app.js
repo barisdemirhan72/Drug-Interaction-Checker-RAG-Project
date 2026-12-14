@@ -276,16 +276,21 @@
     }
   }
 
-  function renderExplanation(index, exp) {
+    function renderExplanation(index, exp) {
     const slot = state.pairEls[index];
     if (!slot) return;
     const box = slot.explain;
     clear(box);
     box.removeAttribute("aria-busy");
-    if (exp.status === "verified") {
-      box.append(el("span", { class: "ai-tag",
-        text: "AI-written summary \u00b7 checked against quotes from the label text" }));
-      box.append(el("p", { text: exp.explanation }));
+    if (exp.status === "verified" || exp.status === "quotes_only") {
+      if (exp.explanation) {
+        box.append(el("span", { class: "ai-tag",
+          text: "AI-written summary \u00b7 every sentence checked against the label's wording" }));
+        box.append(el("p", { text: exp.explanation }));
+      } else {
+        box.append(el("p", { class: "muted",
+          text: "An AI-written summary could not be checked against the label wording, so only the label's own sentences are shown." }));
+      }
       if (exp.mechanism) box.append(el("p", {}, el("strong", { text: "How it works (per the label): " }), exp.mechanism));
       if (exp.management_notes) {
         box.append(el("p", {}, el("strong", { text: "What the label advises: " }), exp.management_notes));
@@ -298,14 +303,15 @@
           if (c.supports && c.supports !== "explanation") entry.supports.add(c.supports === "management" ? "advice" : c.supports);
           byQuote.set(c.quote, entry);
         }
-        box.append(el("h4", { text: "Quoted from the labels" }));
+        box.append(el("h4", { text: exp.explanation ? "Quoted from the labels" : "What the labels say" }));
         for (const { c, supports } of byQuote.values()) {
           const extra = supports.size ? " \u00b7 supports: " + [...supports].join(", ") : "";
           box.append(el("blockquote", {}, LDQ + c.quote + RDQ,
             el("cite", { text: c.drug + " label \u00b7 " + sectionLabel(c.section) + extra })));
         }
       }
-      exp.notes.forEach((n) => box.append(el("p", { class: "muted", text: n })));
+      exp.notes.filter((n) => !/^The AI-written summary could not be checked/.test(n))
+        .forEach((n) => box.append(el("p", { class: "muted", text: n })));
     } else if (exp.status === "no_evidence" || exp.status === "not_addressed") {
       box.append(el("p", { class: "muted", text: exp.explanation }));
     } else if (exp.status === "unverified") {
