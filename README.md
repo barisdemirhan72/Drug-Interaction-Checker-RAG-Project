@@ -17,7 +17,6 @@ An educational web tool for exploring **drug-drug interactions in polypharmacy**
 
 - [About the Project](#-about-the-project)
 - [Features](#-features)
-- [Screenshots](#-screenshots)
 - [How It Works](#-how-it-works)
 - [Tech Stack](#-tech-stack)
 - [Quick Start](#-quick-start)
@@ -51,18 +50,6 @@ It deliberately **separates facts from explanations**:
 - **Streaming:** severities and passages appear immediately, explanations fill in as they finish (Server-Sent Events).
 - **Works without an LLM:** with no API key you still get all severities and evidence.
 - **Easy to run:** one Docker Compose setup, no front-end build step.
-
-## 🖼 Screenshots
-
-**Ask a question or list medicines:** the app picks the drug names out of free text, and tells you if something is not recognised.
-
-![Main page](docs/main_page.png)
-
-**Results:** severity from DDInter, a short summary written only from the labels, and the word-for-word quotes it is based on. Brand names are recognised (Advil = ibuprofen, Tylenol = acetaminophen), and a pair without label evidence says so instead of guessing.
-
-![Results](docs/answers.png)
-
----
 
 ## 🔄 How It Works
 
